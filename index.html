@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Stable Core-Filling Red Heart</title>
+    <style>
+        body { 
+            margin: 0; 
+            background: #000; 
+            overflow: hidden; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+        }
+        canvas { 
+            filter: drop-shadow(0 0 12px rgba(255, 0, 0, 0.5)); 
+        }
+    </style>
+</head>
+<body>
+    <canvas id="heart"></canvas>
+
+    <script>
+        const canvas = document.getElementById('heart');
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        const particles = [];
+        const maxParticles = 3500; 
+        const particlesPerFrame = 8; 
+
+        // This will gradually increase to 1 after all particles are spawned, calming the animation
+        let globalStability = 0;
+
+        function getHeartPoint(t) {
+            return {
+                x: 16 * Math.pow(Math.sin(t), 3),
+                y: -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))
+            };
+        }
+
+        class Particle {
+            constructor(progress) {
+                this.t = Math.random() * Math.PI * 2;
+                const pos = getHeartPoint(this.t);
+                
+                // --- CORE FILLING LOGIC ---
+                // Progress goes from 0 to 1. 
+                // At 0, minFill is 1 (border). At 1, minFill is 0 (center).
+                const minFill = 1 - progress; 
+                // Particles spawn between the current minimum depth and the outer edge
+                const fill = minFill + (Math.random() * (1 - minFill)); 
+                
+                this.scaleFactor = Math.min(canvas.width, canvas.height) / 45;
+
+                this.baseX = pos.x * this.scaleFactor * fill;
+                this.baseY = pos.y * this.scaleFactor * fill;
+
+                // Start from the edges of the screen
+                const side = Math.floor(Math.random() * 4); 
+                this.size = Math.random() * 2 + 0.5;
+
+                switch (side) {
+                    case 0: this.x = Math.random() * canvas.width; this.y = -this.size * 2; break;
+                    case 1: this.x = canvas.width + this.size * 2; this.y = Math.random() * canvas.height; break;
+                    case 2: this.x = Math.random() * canvas.width; this.y = canvas.height + this.size * 2; break;
+                    case 3: this.x = -this.size * 2; this.y = Math.random() * canvas.height; break;
+                }
+
+                // Initial push toward center
+                this.vx = (canvas.width / 2 - this.x) * 0.005;
+                this.vy = (canvas.height / 2 - this.y) * 0.005;
+                
+                // Pure Red Palette (Hue 359/0 is red)
+                const lightness = 35 + Math.random() * 25; // 35% to 60% lightness
+                this.color = `hsla(359, 100%, ${lightness}%, ${Math.random() * 0.5 + 0.5})`;
+            }
+
+            update(centerX, centerY, beatScale) {
+                const targetX = centerX + this.baseX * beatScale;
+                const targetY = centerY + this.baseY * beatScale;
+
+                // --- STABILITY LOGIC ---
+                // Jitter decreases as globalStability reaches 1
+                const currentJitter = 0.4 * (1 - globalStability) + 0.02 * globalStability;
+                this.vx += (Math.random() - 0.5) * currentJitter;
+                this.vy += (Math.random() - 0.5) * currentJitter;
+
+                // Pull toward their spot
+                this.vx += (targetX - this.x) * 0.02;
+                this.vy += (targetY - this.y) * 0.02;
+
+                // Friction increases as it stabilizes to lock them in place
+                const currentFriction = 0.90 * (1 - globalStability) + 0.96 * globalStability;
+                this.vx *= currentFriction;
+                this.vy *= currentFriction;
+
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        function loop() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.globalCompositeOperation = 'lighter';
+
+            // Heartbeat gets gentler as it stabilizes
+            const time = (Date.now() % 1000) / 1000; 
+            const beatAmplitude = 0.12 * (1 - globalStability * 0.7); // Shrinks when stable
+            const beat = 1 
+                + beatAmplitude * Math.exp(-25 * Math.pow(time - 0.1, 2)) 
+                + (beatAmplitude / 2) * Math.exp(-25 * Math.pow(time - 0.3, 2));
+
+            // Spawn particles
+            if (particles.length < maxParticles) {
+                for(let i = 0; i < particlesPerFrame; i++) {
+                    // Pass the progress (0.0 to 1.0) to the particle
+                    const progress = particles.length / maxParticles;
+                    particles.push(new Particle(progress));
+                }
+            } else {
+                // Once full, smoothly ramp up the stability
+                if (globalStability < 1) {
+                    globalStability += 0.005; 
+                }
+            }
+
+            particles.forEach(p => {
+                p.update(centerX, centerY, beat);
+                p.draw();
+            });
+
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+    </script>
+</body>
+</html>
